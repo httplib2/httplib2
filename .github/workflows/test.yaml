@@ -22,6 +22,7 @@ jobs:
           - { py: "3.11", ignore-error: false, os: ubuntu-latest }
           - { py: "3.12", ignore-error: false, os: ubuntu-latest }
           - { py: "3.13", ignore-error: false, os: ubuntu-latest }
+          - { py: "3.14", ignore-error: false, os: ubuntu-latest }
           - { py: "3.x", ignore-error: false, os: ubuntu-latest }
           - { py: "pypy3.10", ignore-error: false, os: ubuntu-latest }
 
