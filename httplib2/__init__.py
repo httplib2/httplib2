@@ -511,6 +511,7 @@ class Authentication(object):
         (scheme, authority, path, query, fragment) = parse_uri(request_uri)
         self.path = path
         self.host = host
+        self.scheme = scheme
         self.credentials = credentials
         self.http = http
 
@@ -1481,7 +1482,13 @@ class Http(object):
         """Do the actual request using the connection object
         and also follow one level of redirects if necessary"""
 
-        auths = [(auth.depth(request_uri), auth) for auth in self.authorizations if auth.inscope(host, request_uri)]
+        (request_scheme, _auth_authority, _auth_path, _auth_query, _auth_fragment) = parse_uri(absolute_uri)
+        auths = [
+            (auth.depth(request_uri), auth)
+            for auth in self.authorizations
+            if auth.inscope(host, request_uri)
+            and (not getattr(auth, "scheme", None) or auth.scheme == request_scheme)
+        ]
         auth = auths and sorted(auths)[0][1] or None
         if auth:
             auth.request(method, request_uri, headers, body)
@@ -1499,6 +1506,8 @@ class Http(object):
                 authorization.request(method, request_uri, headers, body)
                 (response, content) = self._conn_request(conn, request_uri, method, body, headers)
                 if response.status != 401:
+                    if not getattr(authorization, "scheme", None):
+                        authorization.scheme = parse_uri(absolute_uri)[0]
                     self.authorizations.append(authorization)
                     authorization.response(response, body)
                     break
@@ -1702,6 +1711,8 @@ a string that contains the response entity body.
                         raise RedirectLimit(
                             "Redirected more times than redirection_limit allows.", {}, "",
                         )
+                    if "authorization" in headers and not self.forward_authorization_headers:
+                        del headers["authorization"]
                     (response, new_content) = self.request(
                         info["-x-permanent-redirect-url"],
                         method=redirect_method,
