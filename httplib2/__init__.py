@@ -956,7 +956,15 @@ def proxy_info_from_environment(method="http"):
         return
 
     env_var = method + "_proxy"
-    url = os.environ.get(env_var, os.environ.get(env_var.upper()))
+    if method == "http" and "REQUEST_METHOD" in os.environ:
+        # A CGI gateway maps the request header `Proxy:` onto HTTP_PROXY, so under CGI
+        # the uppercase name is remote client input and must not pick our proxy.
+        # https://httpoxy.org/ CVE-2016-5385 and friends.
+        # Accept only an exactly lowercase name, like urllib.request.getproxies_environment();
+        # where the process environment is case insensitive nothing is, so http proxy is dropped.
+        url = next((value for name, value in os.environ.items() if name == env_var), None)
+    else:
+        url = os.environ.get(env_var, os.environ.get(env_var.upper()))
     if not url:
         return
     return proxy_info_from_url(url, method, noproxy=None)
