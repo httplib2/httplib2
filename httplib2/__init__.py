@@ -509,6 +509,7 @@ def _wsse_username_token(cnonce, iso_now, password):
 class Authentication(object):
     def __init__(self, credentials, host, request_uri, headers, response, content, http):
         (scheme, authority, path, query, fragment) = parse_uri(request_uri)
+        self.scheme = scheme
         self.path = path
         self.host = host
         self.credentials = credentials
@@ -520,8 +521,9 @@ class Authentication(object):
 
     def inscope(self, host, request_uri):
         # XXX Should we normalize the request_uri?
+        # https://tools.ietf.org/html/rfc7235#section-2.2 protection space is scheme + authority
         (scheme, authority, path, query, fragment) = parse_uri(request_uri)
-        return (host == self.host) and path.startswith(self.path)
+        return (scheme == self.scheme) and (host == self.host) and path.startswith(self.path)
 
     def request(self, method, request_uri, headers, content):
         """Modify the request headers to add the appropriate
@@ -1481,7 +1483,7 @@ class Http(object):
         """Do the actual request using the connection object
         and also follow one level of redirects if necessary"""
 
-        auths = [(auth.depth(request_uri), auth) for auth in self.authorizations if auth.inscope(host, request_uri)]
+        auths = [(auth.depth(request_uri), auth) for auth in self.authorizations if auth.inscope(host, absolute_uri)]
         auth = auths and sorted(auths)[0][1] or None
         if auth:
             auth.request(method, request_uri, headers, body)
@@ -1495,7 +1497,7 @@ class Http(object):
                 response._stale_digest = 1
 
         if response.status == 401:
-            for authorization in self._auth_from_challenge(host, request_uri, headers, response, content):
+            for authorization in self._auth_from_challenge(host, absolute_uri, headers, response, content):
                 authorization.request(method, request_uri, headers, body)
                 (response, content) = self._conn_request(conn, request_uri, method, body, headers)
                 if response.status != 401:
