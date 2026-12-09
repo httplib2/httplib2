@@ -23,7 +23,6 @@ __license__ = "MIT"
 __version__ = "0.32.1"
 
 import base64
-import calendar
 import copy
 import email
 import email.feedparser
@@ -368,7 +367,7 @@ def _entry_disposition(response_headers, request_headers):
     elif "only-if-cached" in cc:
         retval = "FRESH"
     elif "date" in response_headers:
-        date = calendar.timegm(email.utils.parsedate_tz(response_headers["date"]))
+        date = email.utils.mktime_tz(email.utils.parsedate_tz(response_headers["date"]))
         now = time.time()
         current_age = max(0, now - date)
         if "max-age" in cc_response:
@@ -381,7 +380,7 @@ def _entry_disposition(response_headers, request_headers):
             if None == expires:
                 freshness_lifetime = 0
             else:
-                freshness_lifetime = max(0, calendar.timegm(expires) - date)
+                freshness_lifetime = max(0, email.utils.mktime_tz(expires) - date)
         else:
             freshness_lifetime = 0
         if "max-age" in cc:

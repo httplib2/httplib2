@@ -1,3 +1,4 @@
+import datetime
 import email.utils
 import httplib2
 import pytest
@@ -438,6 +439,31 @@ def test_expiration_model_date_and_expires():
     }
     assert httplib2._entry_disposition(response_headers, {}) == "FRESH"
     time.sleep(3)
+    assert httplib2._entry_disposition(response_headers, {}) == "STALE"
+
+
+def test_expiration_model_date_with_utc_offset():
+    # Date is an HTTP-date and should be GMT, but recipients may see other
+    # RFC 5322 forms. A numeric zone offset must be honoured, not dropped.
+    now = time.time()
+    for offset_hours in (-5, 5):
+        tz = datetime.timezone(datetime.timedelta(hours=offset_hours))
+        date = email.utils.format_datetime(datetime.datetime.fromtimestamp(now, tz))
+        response_headers = {"date": date, "cache-control": "max-age=300"}
+        assert httplib2._entry_disposition(response_headers, {}) == "FRESH", date
+
+
+def test_expiration_model_expires_with_utc_offset():
+    now = time.time()
+    tz = datetime.timezone(datetime.timedelta(hours=-5))
+    response_headers = {
+        "date": email.utils.formatdate(now, usegmt=True),
+        # Same instant as now + 300s, written in a -05:00 zone.
+        "expires": email.utils.format_datetime(datetime.datetime.fromtimestamp(now + 300, tz)),
+    }
+    assert httplib2._entry_disposition(response_headers, {}) == "FRESH"
+    tz = datetime.timezone(datetime.timedelta(hours=5))
+    response_headers["expires"] = email.utils.format_datetime(datetime.datetime.fromtimestamp(now - 300, tz))
     assert httplib2._entry_disposition(response_headers, {}) == "STALE"
 
 
