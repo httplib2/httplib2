@@ -1702,6 +1702,8 @@ a string that contains the response entity body.
                         raise RedirectLimit(
                             "Redirected more times than redirection_limit allows.", {}, "",
                         )
+                    if "authorization" in headers and not self.forward_authorization_headers:
+                        del headers["authorization"]
                     (response, new_content) = self.request(
                         info["-x-permanent-redirect-url"],
                         method=redirect_method,
