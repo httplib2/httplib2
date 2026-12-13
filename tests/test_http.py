@@ -756,3 +756,127 @@ def test_normalize_headers_valid(headers, expected):
 def test_normalize_headers_invalid(headers):
     with pytest.raises(ValueError):
         httplib2._normalize_headers(headers)
+
+
+class _RedirectFakeResponse:
+    def __init__(self, status, headers):
+        self.status = status
+        self._headers = dict(headers, status=str(status))
+
+    def items(self):
+        return list(self._headers.items())
+
+    def read(self, amt=None):
+        return b"ok" if self.status == 200 else b""
+
+
+class _RedirectFakeConnection:
+    calls = []
+    location = "/final"
+    redirect_first = True
+
+    def __init__(self, authority, **kwargs):
+        self.host = authority
+        self.sock = None
+        self._n = 0
+
+    def set_debuglevel(self, level):
+        pass
+
+    def connect(self):
+        self.sock = object()
+
+    def request(self, method, request_uri, body, headers):
+        type(self).calls.append((method, request_uri, dict(headers)))
+        self._n = len(type(self).calls)
+
+    def getresponse(self):
+        if self._n == 1 and type(self).redirect_first:
+            return _RedirectFakeResponse(302, {"location": type(self).location, "content-length": "0"})
+        return _RedirectFakeResponse(200, {"content-length": "2"})
+
+    def close(self):
+        self.sock = None
+
+
+_CREDENTIAL_HEADERS = {
+    "Cookie": "session=secret",
+    "Proxy-Authorization": "Basic cHJveHk6c2VjcmV0",
+    "Authorization": "Bearer secret",
+}
+
+
+@pytest.mark.parametrize(
+    "start, location, keep_credentials",
+    [
+        ("http://example.com/start", "http://example.com/final", True),
+        ("http://example.com/start", "/final", True),
+        ("http://example.com/start", "https://example.com/final", True),
+        ("http://example.com:8080/start", "http://example.com:9090/final", True),
+        ("http://example.com/start", "http://other.example.net/final", False),
+        ("http://example.com/start", "http://sub.example.com/final", False),
+        ("https://example.com/start", "http://example.com/final", False),
+        ("https://example.com/start", "http://other.example.net/final", False),
+    ],
+)
+def test_redirect_credential_headers(monkeypatch, start, location, keep_credentials):
+    _RedirectFakeConnection.calls = []
+    _RedirectFakeConnection.location = location
+    _RedirectFakeConnection.redirect_first = True
+    monkeypatch.setattr(
+        httplib2, "SCHEME_TO_CONNECTION", {"http": _RedirectFakeConnection, "https": _RedirectFakeConnection}
+    )
+    http = httplib2.Http()
+    response, content = http.request(start, headers=dict(_CREDENTIAL_HEADERS))
+    assert response.status == 200
+    assert len(_RedirectFakeConnection.calls) == 2
+    second_headers = _RedirectFakeConnection.calls[1][2]
+    assert ("cookie" in second_headers) is keep_credentials
+    assert ("proxy-authorization" in second_headers) is keep_credentials
+    # Authorization behaviour is unchanged: stripped on every redirect by default.
+    assert "authorization" not in second_headers
+
+
+class _MemoryCache:
+    def __init__(self, entries):
+        self.entries = dict(entries)
+
+    def get(self, key):
+        return self.entries.get(key)
+
+    def set(self, key, value):
+        self.entries[key] = value
+
+    def delete(self, key):
+        self.entries.pop(key, None)
+
+
+@pytest.mark.parametrize(
+    "target, keep_credentials",
+    [
+        ("http://example.com/final", True),
+        ("http://other.example.net/final", False),
+    ],
+)
+def test_cached_redirect_credential_headers(monkeypatch, target, keep_credentials):
+    _RedirectFakeConnection.calls = []
+    _RedirectFakeConnection.location = "/unused"
+    _RedirectFakeConnection.redirect_first = False
+    monkeypatch.setattr(
+        httplib2, "SCHEME_TO_CONNECTION", {"http": _RedirectFakeConnection, "https": _RedirectFakeConnection}
+    )
+    cached = (
+        "status: 301\r\n"
+        "-x-permanent-redirect-url: %s\r\n"
+        "content-location: http://example.com/start\r\n"
+        "\r\n" % target
+    ).encode("utf-8")
+    cache = _MemoryCache({"http://example.com/start": cached})
+    http = httplib2.Http(cache=cache)
+    response, content = http.request("http://example.com/start", headers=dict(_CREDENTIAL_HEADERS))
+    assert response.status == 200
+    assert response.previous.fromcache
+    assert len(_RedirectFakeConnection.calls) == 1
+    sent_headers = _RedirectFakeConnection.calls[0][2]
+    assert ("cookie" in sent_headers) is keep_credentials
+    assert ("proxy-authorization" in sent_headers) is keep_credentials
