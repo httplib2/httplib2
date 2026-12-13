@@ -306,6 +306,37 @@ def _convert_byte_str(s):
     return s
 
 
+def _uri_host(authority):
+    if not authority:
+        return None
+    host = authority.rsplit("@", 1)[-1].lower()
+    if host.startswith("["):
+        return host.split("]", 1)[0] + "]"
+    return host.split(":", 1)[0]
+
+
+def _strip_credential_headers_on_redirect(headers, from_uri, to_uri):
+    """Drop Cookie/Proxy-Authorization when a redirect crosses a credential boundary.
+
+    A caller-supplied Cookie header is a session credential (httplib2 has no
+    cookie jar), and Proxy-Authorization is hop-by-hop. Neither should be
+    forwarded to a different host (subdomains included: a raw header carries
+    no Domain attribute to consult) or over an https -> http downgrade.
+    Same-host redirects and http -> https upgrades keep both headers.
+    Authorization handling is deliberately untouched.
+    """
+    (from_scheme, from_authority, _, _, _) = parse_uri(from_uri)
+    (to_scheme, to_authority, _, _, _) = parse_uri(to_uri)
+    from_host = _uri_host(from_authority)
+    to_host = _uri_host(to_authority)
+    if from_host is None or to_host is None:
+        return
+    downgrade = (from_scheme or "").lower() == "https" and (to_scheme or "").lower() == "http"
+    if from_host != to_host or downgrade:
+        headers.pop("cookie", None)
+        headers.pop("proxy-authorization", None)
+
+
 def _parse_cache_control(headers):
     retval = {}
     if "cache-control" in headers:
@@ -1531,6 +1562,7 @@ class Http(object):
                         del headers["authorization"]
                     if "location" in response:
                         location = response["location"]
+                        _strip_credential_headers_on_redirect(headers, absolute_uri, location)
                         old_response = copy.deepcopy(response)
                         if "content-location" not in old_response:
                             old_response["content-location"] = absolute_uri
@@ -1702,6 +1734,7 @@ a string that contains the response entity body.
                         raise RedirectLimit(
                             "Redirected more times than redirection_limit allows.", {}, "",
                         )
+                    _strip_credential_headers_on_redirect(headers, defrag_uri, info["-x-permanent-redirect-url"])
                     (response, new_content) = self.request(
                         info["-x-permanent-redirect-url"],
                         method=redirect_method,

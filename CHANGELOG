@@ -1,3 +1,10 @@
+Unreleased
+
+  http: do not forward Cookie or Proxy-Authorization headers on redirects
+  to a different host or on https -> http downgrade, including cached
+  permanent redirects. Same-host redirects and http -> https upgrades
+  keep both headers.
+
 0.32.1
 
   cacerts: remove distrusted Comodo AAA Certificate Services root CA
