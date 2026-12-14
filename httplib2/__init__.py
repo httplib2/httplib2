@@ -1681,6 +1681,11 @@ a string that contains the response entity body.
                 vary = info["vary"]
                 vary_headers = vary.lower().replace(" ", "").split(",")
                 for header in vary_headers:
+                    # https://www.rfc-editor.org/rfc/rfc9111#section-4.1
+                    # A stored response with "Vary: *" never matches a new request.
+                    if header == "*":
+                        cached_value = None
+                        break
                     key = "-varied-%s" % header
                     value = info[key]
                     if headers.get(header, None) != value:

@@ -150,6 +150,24 @@ def test_vary_unused_header():
         assert response.fromcache, "Should be from cache"
 
 
+def test_vary_star():
+    # https://www.rfc-editor.org/rfc/rfc9111#section-4.1
+    # "Vary: *" never matches, so the response must be revalidated even when
+    # the new request is identical to the stored one.
+    http = httplib2.Http(cache=tests.get_cache_path())
+    response = tests.http_response_bytes(
+        headers={"vary": "*", "cache-control": "max-age=300"}, add_date=True
+    )
+    with tests.server_const_bytes(response, request_count=2) as uri:
+        response, content = http.request(uri, "GET", headers={"Accept": "text/plain"})
+        assert response.status == 200
+        assert "vary" in response
+
+        response, content = http.request(uri, "GET", headers={"Accept": "text/plain"})
+        assert response.status == 200
+        assert not response.fromcache, "Should not be from cache"
+
+
 def test_get_cache_control_no_cache():
     # Test Cache-Control: no-cache on requests
     http = httplib2.Http(cache=tests.get_cache_path())
