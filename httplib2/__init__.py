@@ -804,7 +804,7 @@ class FileCache(object):
         self.cache = cache
         self.safe = safe
         if not os.path.exists(cache):
-            os.makedirs(self.cache)
+            os.makedirs(self.cache, mode=0o700)
 
     def get(self, key):
         retval = None
@@ -819,9 +819,9 @@ class FileCache(object):
 
     def set(self, key, value):
         cacheFullPath = os.path.join(self.cache, self.safe(key))
-        f = open(cacheFullPath, "wb")
-        f.write(value)
-        f.close()
+        fd = os.open(cacheFullPath, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(value)
 
     def delete(self, key):
         cacheFullPath = os.path.join(self.cache, self.safe(key))

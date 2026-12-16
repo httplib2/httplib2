@@ -1,7 +1,9 @@
 import email.utils
 import httplib2
+import os
 import pytest
 import re
+import stat
 import tests
 import time
 
@@ -439,6 +441,25 @@ def test_expiration_model_date_and_expires():
     assert httplib2._entry_disposition(response_headers, {}) == "FRESH"
     time.sleep(3)
     assert httplib2._entry_disposition(response_headers, {}) == "STALE"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX file mode bits")
+def test_cache_file_permissions():
+    # Cache entries hold the whole response plus the -varied-* annotations,
+    # so other users of the machine must not be able to read them.
+    cache_path = tests.get_cache_path()
+    cached = tests.http_response_bytes(headers={"cache-control": "max-age=300"}, add_date=True)
+    old_umask = os.umask(0o022)
+    try:
+        http = httplib2.Http(cache=cache_path)
+        with tests.server_const_bytes(cached) as uri:
+            response, content = http.request(uri, "GET")
+            assert response.status == 200
+            cache_file_name = os.path.join(cache_path, httplib2.safename(httplib2.urlnorm(uri)[-1]))
+            assert stat.S_IMODE(os.stat(cache_path).st_mode) & 0o077 == 0
+            assert stat.S_IMODE(os.stat(cache_file_name).st_mode) & 0o077 == 0
+    finally:
+        os.umask(old_umask)
 
 
 # TODO: Repeat all cache tests with memcache. pytest.mark.parametrize
