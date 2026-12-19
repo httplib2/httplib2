@@ -278,6 +278,35 @@ def test_get_301_no_redirect():
         assert response.fromcache
 
 
+def test_get_301_cached_redirect_authorization():
+    # Test that a cached permanent redirect drops the Authorization header
+    # before following it, same as a live redirect does in _request()
+    http = httplib2.Http(cache=tests.get_cache_path())
+    final_requests = []
+
+    def final(request):
+        final_requests.append(request)
+        return tests.http_response_bytes(body=b"This is the final destination.\n")
+
+    routes = {
+        "/final": final,
+        "": tests.http_response_bytes(
+            status="301 Now where did I leave that URL",
+            headers={"location": "/final", "cache-control": "max-age=300"},
+            add_date=True,
+        ),
+    }
+    with tests.server_route(routes, request_count=3) as uri:
+        http.request(uri, "GET", headers={"authorization": "Bearer SECRET"})
+        response, _ = http.request(uri, "GET", headers={"authorization": "Bearer SECRET"})
+
+    assert response.previous.status == 301
+    assert response.previous.fromcache
+    assert len(final_requests) == 2
+    assert "authorization" not in final_requests[0].headers
+    assert "authorization" not in final_requests[1].headers
+
+
 def test_get_302():
     # Test that we automatically follow 302 redirects
     # and that we DO NOT cache the 302 response
