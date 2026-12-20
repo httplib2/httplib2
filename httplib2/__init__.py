@@ -279,6 +279,10 @@ def safename(filename):
 
 CRLF_RE = re.compile(r"[\r\n]")
 FIELD_NAME_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
+# https://www.rfc-editor.org/rfc/rfc9110#section-5.5
+# field-value is built from VCHAR, obs-text, SP and HTAB only. Every other control
+# character, NUL in particular, is invalid and dangerous inside a field value.
+FIELD_VALUE_CTL_RE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
 OBS_FOLD_RE = re.compile(r"[ \t]*\r\n[ \t]+")
 OWS_EDGE_RE = re.compile(r"^[ \t]+|[ \t]+$")
 
@@ -295,9 +299,16 @@ def _normalize_headers(headers):
         unfolded = OBS_FOLD_RE.sub(" ", value)
         if CRLF_RE.search(unfolded):
             raise ValueError("Invalid CR or LF sequence in HTTP header value")
+        if FIELD_VALUE_CTL_RE.search(unfolded):
+            raise ValueError("Invalid control character in HTTP header value")
         normalized[key.lower()] = OWS_EDGE_RE.sub("", unfolded)
 
     return normalized
+
+
+def _valid_field_value(value):
+    """Whether value may be sent as an HTTP field value, see RFC 9110 section 5.5."""
+    return value is not None and not FIELD_VALUE_CTL_RE.search(value)
 
 
 def _convert_byte_str(s):
@@ -1663,6 +1674,7 @@ a string that contains the response entity body.
                 method in self.optimistic_concurrency_methods
                 and self.cache
                 and "etag" in info
+                and _valid_field_value(info["etag"])
                 and not self.ignore_etag
                 and "if-match" not in headers
             ):
@@ -1727,9 +1739,18 @@ a string that contains the response entity body.
                         return (response, content)
 
                     if entry_disposition == "STALE":
-                        if "etag" in info and not self.ignore_etag and not "if-none-match" in headers:
+                        if (
+                            "etag" in info
+                            and _valid_field_value(info["etag"])
+                            and not self.ignore_etag
+                            and not "if-none-match" in headers
+                        ):
                             headers["if-none-match"] = info["etag"]
-                        if "last-modified" in info and not "last-modified" in headers:
+                        if (
+                            "last-modified" in info
+                            and _valid_field_value(info["last-modified"])
+                            and not "last-modified" in headers
+                        ):
                             headers["if-modified-since"] = info["last-modified"]
                     elif entry_disposition == "TRANSPARENT":
                         pass

@@ -341,6 +341,33 @@ def test_update_uses_cached_etag_overridden():
         assert response.status == 412
 
 
+def handler_control_character_validator(request):
+    if request.number == 1:
+        return tests.http_response_bytes(
+            status=200,
+            headers={
+                "etag": '"a\x00b"',
+                "last-modified": "Mon, 01 Jan 2024 00:00:00\x00GMT",
+                "cache-control": "max-age=0",
+            },
+            body=b"one",
+        )
+    return tests.http_response_bytes(status=200, body=request.raw)
+
+
+def test_revalidate_drops_validator_with_control_character():
+    # A server can place NUL or another control character inside ETag or Last-Modified.
+    # Those bytes must not come back in the conditional headers of the next request.
+    http = httplib2.Http(cache=tests.get_cache_path())
+    with tests.server_request(handler_control_character_validator, request_count=2) as uri:
+        response, _ = http.request(uri, "GET")
+        assert response["etag"] == '"a\x00b"'
+        response, content = http.request(uri, "GET")
+        request = tests.HttpRequest.from_bytes(content)
+        assert "if-none-match" not in request.headers
+        assert "if-modified-since" not in request.headers
+
+
 @pytest.mark.parametrize(
     "data",
     (
