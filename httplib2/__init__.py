@@ -934,8 +934,11 @@ class ProxyInfo(object):
         if self.bypass_hosts is AllHosts:
             return True
 
-        hostname = "." + hostname.lstrip(".")
+        # Host names are case insensitive, and the host reaching here has already
+        # been lowercased by urlnorm(), so lowercase this side of the match too.
+        hostname = "." + hostname.lstrip(".").lower()
         for skip_name in self.bypass_hosts:
+            skip_name = skip_name.lower()
             # *.suffix
             if skip_name.startswith(".") and hostname.endswith(skip_name):
                 return True
@@ -989,10 +992,12 @@ def proxy_info_from_url(url, method="http", noproxy=None):
     if noproxy is None:
         noproxy = os.environ.get("no_proxy", os.environ.get("NO_PROXY", ""))
     # Special case: A single '*' character means all hosts should be bypassed.
-    if noproxy == "*":
+    if noproxy.strip() == "*":
         bypass_hosts = AllHosts
     elif noproxy.strip():
-        bypass_hosts = noproxy.split(",")
+        # `no_proxy=localhost, 127.0.0.1` is the usual hand written form; an entry
+        # that keeps the whitespace after its separator matches no host at all.
+        bypass_hosts = (name.strip() for name in noproxy.split(","))
         bypass_hosts = tuple(filter(bool, bypass_hosts))  # To exclude empty string.
 
     pi.bypass_hosts = bypass_hosts
