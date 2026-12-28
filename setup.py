@@ -1,25 +1,7 @@
 import os
 import setuptools
-import setuptools.command.test
-import sys
 
 VERSION = "0.32.1"
-
-
-# `python setup.py test` uses existing Python environment, no virtualenv, no pip.
-# Use case: Archlinux package. https://github.com/httplib2/httplib2/issues/103
-# Otherwise, use `script/test`
-class TestCommand(setuptools.command.test.test):
-    def run_tests(self):
-        # pytest may be not installed yet
-        import pytest
-
-        args = ["--forked", "--fulltrace", "--no-cov", "tests/"]
-        if self.test_suite:
-            args += ["-k", self.test_suite]
-        sys.stderr.write("setup.py:test run pytest {}\n".format(" ".join(args)))
-        errno = pytest.main(args)
-        sys.exit(errno)
 
 
 def read_requirements(name):
@@ -85,9 +67,7 @@ A comprehensive HTTP client library, ``httplib2`` supports many features left ou
     packages=["httplib2"],
     package_data={"httplib2": ["*.txt"]},
     install_requires=read_requirements("requirements.txt"),
-    tests_require=read_requirements("requirements-test.txt"),
     python_requires=">=3.8",
-    cmdclass={"test": TestCommand},
     classifiers=[
         "Development Status :: 4 - Beta",
         "Environment :: Web Environment",
