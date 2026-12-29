@@ -119,6 +119,10 @@ HOP_BY_HOP = [
 # https://tools.ietf.org/html/rfc7231#section-8.1.3
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS", "TRACE")
 
+# Headers that describe the request body, and must not outlive it.
+# https://tools.ietf.org/html/rfc9110#section-8.3
+BODY_HEADERS = ("content-length", "content-type", "transfer-encoding")
+
 # To change, assign to `Http().redirect_codes`
 REDIRECT_CODES = frozenset((300, 301, 302, 303, 307, 308))
 
@@ -189,6 +193,13 @@ def _build_ssl_context(
         context.load_cert_chain(cert_file, key_file, key_password)
 
     return context
+
+
+def _drop_body_headers(headers):
+    """Drop the description of a request body that is no longer being sent."""
+    for name in BODY_HEADERS:
+        if name in headers:
+            del headers[name]
 
 
 def _get_end2end_headers(response):
@@ -1541,6 +1552,7 @@ class Http(object):
                         if response.status in [302, 303]:
                             redirect_method = "GET"
                             body = None
+                            _drop_body_headers(headers)
                         (response, content) = self.request(
                             location, method=redirect_method, body=body, headers=headers, redirections=redirections - 1,
                         )
@@ -1705,6 +1717,7 @@ a string that contains the response entity body.
                         raise RedirectLimit(
                             "Redirected more times than redirection_limit allows.", {}, "",
                         )
+                    _drop_body_headers(headers)
                     (response, new_content) = self.request(
                         info["-x-permanent-redirect-url"],
                         method=redirect_method,
