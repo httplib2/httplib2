@@ -1,3 +1,4 @@
+import os
 import pickle
 import pytest
 import socket
@@ -243,3 +244,13 @@ def test_connect_exception_type():
     with mock.patch("httplib2.socket.socket.connect", side_effect=socket.timeout("foo")):
         with tests.assert_raises(socket.timeout):
             http.request(tests.DUMMY_URL)
+
+
+@pytest.mark.timeout(60)
+def test_sphinx_build(tmp_path):
+    sphinx_build = pytest.importorskip("sphinx.cmd.build")
+    doc_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "doc")
+    doctree_dir = str(tmp_path / "doctrees")
+    out_dir = str(tmp_path / "man")
+    rc = sphinx_build.main(["-W", "-q", "-b", "man", "-d", doctree_dir, doc_dir, out_dir])
+    assert rc == 0

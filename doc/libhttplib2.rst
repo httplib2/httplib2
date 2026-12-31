@@ -210,7 +210,7 @@ code indicating an error occured. See
    The parameter proxy_type must be set to one of socks.PROXY_TYPE_XXX
    constants. For example: ::
 
-   p = ProxyInfo(proxy_type=socks.PROXY_TYPE_HTTP, proxy_host='localhost', proxy_port=8000)
+      p = ProxyInfo(proxy_type=socks.PROXY_TYPE_HTTP, proxy_host='localhost', proxy_port=8000)
 
 .. class:: Response(info)
 
