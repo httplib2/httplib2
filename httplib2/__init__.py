@@ -41,7 +41,6 @@ import io
 import os
 import random
 import re
-import select
 import socket
 import ssl
 import sys
@@ -1394,26 +1393,6 @@ class Http(object):
         self.credentials.clear()
         self.authorizations = []
 
-    def _connection_is_stale(self, conn):
-        """Return True if the server closed this idle connection.
-
-        Same check as urllib3's is_connection_dropped: an idle socket that
-        polls readable has been closed (or sent unexpected data).
-        """
-        sock = conn.sock
-        if sock is None:
-            return False
-        if hasattr(select, "poll"):
-            # select() fails for fd >= FD_SETSIZE.
-            p = select.poll()
-            p.register(sock, select.POLLIN)
-            return bool(p.poll(0))
-        try:
-            readable, _, _ = select.select([sock], [], [], 0)
-        except (OSError, ValueError):
-            return False
-        return bool(readable)
-
     def _conn_request(self, conn, request_uri, method, body, headers):
         i = 0
         seen_bad_status_line = False
@@ -1421,9 +1400,6 @@ class Http(object):
             i += 1
             try:
                 if conn.sock is None:
-                    conn.connect()
-                elif self._connection_is_stale(conn):
-                    conn.close()
                     conn.connect()
                 conn.request(method, request_uri, body, headers)
             except socket.timeout:
