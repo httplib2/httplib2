@@ -729,6 +729,10 @@ HEADERS_VALID_CASES = [
         {"X-Multi-Fold": "part1\r\n part2\r\n\tpart3"},
         {"x-multi-fold": "part1 part2 part3"},
     ),
+    (
+        {"X-Obs-Text": "caf\u00e9\tvalue"},
+        {"x-obs-text": "caf\u00e9\tvalue"},
+    ),
 ]
 HEADERS_INVALID_CASES = [
     {"X-Bare-LF": "line1\nline2"},
@@ -744,6 +748,11 @@ HEADERS_INVALID_CASES = [
     {"X-Internal Space": "val"},
     {"X-Tab\t": "val"},
     {"X-Colon:": "val"},
+    {"X-NUL": "ok\x00evil"},
+    {"X-Vertical-Tab": "line1\x0bline2"},
+    {"X-Form-Feed": "line1\x0cline2"},
+    {"X-Escape": "line1\x1bline2"},
+    {"X-Delete": "line1\x7fline2"},
 ]
 
 
