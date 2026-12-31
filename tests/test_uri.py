@@ -49,6 +49,38 @@ def test_norm():
 
 
 @pytest.mark.parametrize(
+    "iri",
+    (
+        "http://\uff3b::1\uff3d/",  # FULLWIDTH SQUARE BRACKETs, an IPv6 host literal
+        "http://a\u2024b.example.com/",  # ONE DOT LEADER, a label separator
+        "http://a\ufe6ab.example.com/",  # SMALL PERCENT SIGN, a pct-encoding
+        "http://a\uff5cb.example.com/",  # FULLWIDTH VERTICAL LINE
+    ),
+    ids=str,
+)
+def test_iri2uri_authority_delimiter(iri):
+    # The "idna" codec normalizes with NFKC and skips the STD3 rules, so these
+    # labels would otherwise reach the socket as a host the caller never wrote.
+    with pytest.raises(UnicodeError):
+        httplib2.iri2uri(iri)
+
+
+@pytest.mark.parametrize(
+    "data",
+    (
+        ("http://\N{COMET}.com/", "http://xn--o3h.com/"),
+        ("https://\u00fcber.example.com/", "https://xn--ber-goa.example.com/"),
+        ("http://\uff45\uff58\uff41\uff4d\uff50\uff4c\uff45.com/", "http://example.com/"),
+        ("https://user:pw@example.com:8443/p", "https://user:pw@example.com:8443/p"),
+        ("http://example.com./p", "http://example.com./p"),
+    ),
+    ids=str,
+)
+def test_iri2uri_authority(data):
+    assert httplib2.iri2uri(data[0]) == data[1]
+
+
+@pytest.mark.parametrize(
     "data",
     (
         ("", ",d41d8cd98f00b204e9800998ecf8427e"),

@@ -7,6 +7,7 @@ __contributors__ = []
 __version__ = "1.0.0"
 __license__ = "MIT"
 
+import re
 import urllib.parse
 
 # Convert an IRI to a URI following the rules in RFC 3987
@@ -57,13 +58,39 @@ def encode(c):
     return retval
 
 
+# Label separators recognized by the "idna" codec.
+label_separator = re.compile("[\u002e\u3002\uff0e\uff61]")
+# RFC 1123 preferred name syntax, the only thing ToASCII is allowed to produce.
+ldh_label = re.compile(r"[0-9A-Za-z-]+\Z")
+
+
+def authority2ascii(authority):
+    """IDNA encode the labels of an authority component.
+
+    The "idna" codec maps with NFKC and hands back whatever that produces as
+    soon as it is ASCII, leaving out the STD3 rules that keep a label to
+    letters, digits and hyphen. A label may therefore normalize straight into
+    the delimiters an authority is built from: "\uff3b::1\uff3d" comes back as
+    "[::1]" and "a\u2024b" as "a.b", naming a host the caller never wrote.
+    An all-ASCII authority is returned by the codec unchanged and is left alone
+    here.
+    """
+    encoded = authority.encode("idna").decode("ascii")
+    for label in label_separator.split(authority):
+        if label.isascii():
+            continue
+        if not ldh_label.match(label.encode("idna").decode("ascii")):
+            raise UnicodeError("Invalid character in URI authority: %r" % label)
+    return encoded
+
+
 def iri2uri(uri):
     """Convert an IRI to a URI. Note that IRIs must be
     passed in a unicode strings. That is, do not utf-8 encode
     the IRI before passing it into the function."""
     if isinstance(uri, str):
         (scheme, authority, path, query, fragment) = urllib.parse.urlsplit(uri)
-        authority = authority.encode("idna").decode("utf-8")
+        authority = authority2ascii(authority)
         # For each character in 'ucschar' or 'iprivate'
         #  1. encode as utf-8
         #  2. then %-encode each octet of that utf-8
