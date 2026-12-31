@@ -375,6 +375,91 @@ def test_get_302_no_location():
     assert content == b""
 
 
+def _record_request_headers(seen, respond):
+    """Socket handler recording request headers, used to watch what survives a
+    redirect. Reading a declared body uses a short deadline because the point of
+    these tests is a request that announces a body it never sends."""
+
+    def handler(sock, tick):
+        buf = tests.BufferedReader(sock)
+        while True:
+            try:
+                request_line = buf.readline()
+            except EOFError:
+                return
+            headers = {}
+            while True:
+                line = buf.readline().rstrip()
+                if not line:
+                    break
+                name, _, value = line.decode().partition(":")
+                headers[name.lower()] = value.strip()
+            body = b""
+            length = int(headers.get("content-length", "0"))
+            if length:
+                sock.settimeout(0.5)
+                try:
+                    body = buf.read(length)
+                except (OSError, EOFError):
+                    body = None
+                sock.settimeout(5)
+            seen.append((request_line.decode().rstrip(), headers, body))
+            sock.sendall(respond(request_line))
+            if not tick(None):
+                return
+
+    return handler
+
+
+def test_303_drops_request_body_headers():
+    # The follow-up GET after a 303 carries no body, so the headers describing
+    # the POST body must not travel with it.
+    seen = []
+
+    def respond(request_line):
+        if request_line.startswith(b"POST / "):
+            return tests.http_response_bytes(status="303 See Other", headers={"location": "/final"})
+        return tests.http_response_bytes(status="200 OK", body=b"ok")
+
+    body = b"name=value"
+    http = httplib2.Http()
+    with tests.server_socket(_record_request_headers(seen, respond), request_count=2) as uri:
+        response, content = http.request(
+            uri,
+            "POST",
+            body,
+            headers={"content-type": "application/x-www-form-urlencoded", "content-length": str(len(body))},
+        )
+    assert response.status == 200
+    assert [line.split(" ")[0] for line, _, _ in seen] == ["POST", "GET"]
+    assert seen[0][1]["content-length"] == str(len(body))
+    assert seen[0][2] == body
+    assert "content-length" not in seen[1][1]
+    assert "content-type" not in seen[1][1]
+
+
+def test_308_cached_redirect_drops_request_body_headers():
+    # A cached permanent redirect is replayed without the body either.
+    seen = []
+
+    def respond(request_line):
+        if request_line.startswith(b"POST / "):
+            return tests.http_response_bytes(
+                status="308 Permanent Redirect", headers={"location": "/final", "cache-control": "max-age=300"},
+            )
+        return tests.http_response_bytes(status="200 OK", body=b"ok")
+
+    body = b"name=value"
+    headers = {"content-type": "application/x-www-form-urlencoded", "content-length": str(len(body))}
+    http = httplib2.Http(cache=tests.get_cache_path())
+    with tests.server_socket(_record_request_headers(seen, respond), request_count=3) as uri:
+        http.request(uri, "POST", body, headers=dict(headers))
+        response, content = http.request(uri, "POST", body, headers=dict(headers))
+    assert response.previous.fromcache
+    assert seen[2][0].startswith("POST /final ")
+    assert seen[2][2] == b""
+
+
 def test_303():
     # Do a follow-up GET on a Location: header
     # returned from a POST that gave a 303.
