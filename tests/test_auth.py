@@ -1,3 +1,4 @@
+import socket
 import time
 import urllib
 
@@ -72,6 +73,47 @@ def test_basic_two_credentials():
         allowed[0] = ("fred", password2)
         response, content = http.request(uri, "GET")
         assert response.status == 200
+
+
+def test_basic_scope_scheme():
+    # Authorization established over https must not be sent preemptively over plain http to the same authority
+    # https://tools.ietf.org/html/rfc7235#section-2.2 protection space is scheme + authority
+    class MixedListener(object):
+        """accept() upgrades to TLS only when the client starts a handshake, so one port serves both schemes"""
+
+        def __init__(self, context, sock):
+            self.context = context
+            self.sock = sock
+
+        def accept(self):
+            client, addr = self.sock.accept()
+            if client.recv(1, socket.MSG_PEEK) == b"":
+                client = self.context.wrap_socket(client, server_side=True)
+            return client, addr
+
+        def close(self):
+            self.sock.close()
+
+    http = httplib2.Http(ca_certs=tests.CA_CERTS, timeout=5)
+    password = tests.gen_password()
+    http.add_credentials("joe", password)
+    requests = []
+    handler = tests.http_reflect_with_auth(
+        allow_scheme="basic", allow_credentials=(("joe", password),), out_requests=requests,
+    )
+    mixed = lambda context, sock, skip_errors: MixedListener(context, sock)
+    with tests.server_request(handler, request_count=3, scheme=None, tls=mixed) as (host, port):
+        response, content = http.request("https://{}:{}/".format(host, port), "GET")
+        assert response.status == 200
+        assert requests[1][0].headers.get("authorization", "").startswith("Basic ")
+        # test server handles one connection at a time
+        for conn in http.connections.values():
+            conn.close()
+        # only the authorization established over https remains
+        http.credentials.clear()
+        response, content = http.request("http://{}:{}/".format(host, port), "GET")
+        assert response.status == 401
+        assert "authorization" not in requests[2][0].headers
 
 
 def test_digest():
