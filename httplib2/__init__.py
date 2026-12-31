@@ -1412,6 +1412,16 @@ class Http(object):
                 errno_ = _errno_from_exception(e)
                 if errno_ in (errno.ENETUNREACH, errno.EADDRNOTAVAIL) and i < RETRIES:
                     continue  # retry on potentially transient errors
+                if errno_ in (errno.EPIPE, errno.ECONNRESET):
+                    # Broken connection: close it so it will not be
+                    # reused. Retry only idempotent methods—sendall
+                    # is not atomic, so non-idempotent requests may
+                    # already have been partially delivered.
+                    conn.close()
+                    if i < RETRIES and method in self.idempotent_methods:
+                        conn.connect()
+                        continue
+                    raise
                 raise
             except http.client.HTTPException:
                 if conn.sock is None:

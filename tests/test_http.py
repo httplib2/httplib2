@@ -67,22 +67,37 @@ def _serve_one_request_then_close(served, sock, tick):
     request = tests.HttpRequest.from_buffered(buf)
     if request is None:
         return
-    served.append(request.method)
+    served.append(f"{request.method}\n{request.body.decode('utf-8')}")
     sock.sendall(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok")
     tick(request)
 
 
-def test_stale_cached_connection_is_reconnected():
+def test_stale_idempotent():
+    method = "PUT"
+    assert method in httplib2.IDEMPOTENT_METHODS
     served = []
     handler = functools.partial(_serve_one_request_then_close, served)
     http = httplib2.Http()
     with tests.server_socket(handler, request_count=2) as uri:
-        response, _ = http.request(uri, "POST", body=b"one")
+        response, _ = http.request(uri, method, body=b"one")
         assert response.status == 200
-        time.sleep(0.3)  # let the server's FIN reach the client
-        response, _ = http.request(uri, "POST", body=b"two")
+        response, _ = http.request(uri, method, body=b"two")
         assert response.status == 200
-    assert served == ["POST", "POST"]
+    assert served == [f"{method}\none", f"{method}\ntwo"]
+
+
+def test_stale_non_idempotent():
+    method = "POST"
+    assert method not in httplib2.IDEMPOTENT_METHODS
+    served = []
+    handler = functools.partial(_serve_one_request_then_close, served)
+    http = httplib2.Http()
+    with tests.server_socket(handler) as uri:
+        response, _ = http.request(uri, method, body=b"one")
+        assert response.status == 200
+        with tests.assert_raises(OSError):
+            http.request(uri, method, body=b"two")
+    assert served == [f"{method}\none"]
 
 
 def test_unknown_server():
