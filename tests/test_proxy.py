@@ -69,6 +69,31 @@ def test_from_env_https(monkeypatch):
 
 
 @pytest.mark.forked
+def test_from_env_cgi_http_proxy(monkeypatch):
+    """A CGI gateway maps the request header `Proxy:` onto HTTP_PROXY, so there the
+    uppercase name is remote client input. https://httpoxy.org/
+    """
+    monkeypatch.delenv("http_proxy", raising=False)
+    monkeypatch.setenv("HTTP_PROXY", "http://attacker.example.com:8080")
+    monkeypatch.setenv("REQUEST_METHOD", "GET")
+    assert httplib2.proxy_info_from_environment() is None
+
+    monkeypatch.delenv("REQUEST_METHOD")
+    pi = httplib2.proxy_info_from_environment()
+    assert pi.proxy_host == "attacker.example.com"
+
+
+@pytest.mark.forked
+def test_from_env_cgi_https_proxy(monkeypatch):
+    """HTTPS_PROXY is out of reach of the CGI header mapping, keep honoring it."""
+    monkeypatch.setenv("HTTPS_PROXY", "http://myproxy.example.com:81")
+    monkeypatch.setenv("REQUEST_METHOD", "GET")
+    pi = httplib2.proxy_info_from_environment("https")
+    assert pi.proxy_host == "myproxy.example.com"
+    assert pi.proxy_port == 81
+
+
+@pytest.mark.forked
 def test_from_env_none():
     os.environ.clear()
     pi = httplib2.proxy_info_from_environment()
