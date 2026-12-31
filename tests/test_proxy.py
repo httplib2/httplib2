@@ -122,6 +122,37 @@ def test_noproxy_star(monkeypatch):
         assert not pi.applies_to(host)
 
 
+@pytest.mark.forked
+def test_noproxy_whitespace(monkeypatch):
+    monkeypatch.setenv("http_proxy", "http://myproxy.example.com:80")
+    monkeypatch.setenv("no_proxy", "localhost, 169.254.38.192, .wildcard")
+    pi = httplib2.proxy_info_from_environment()
+    assert not pi.applies_to("localhost")
+    assert not pi.applies_to("169.254.38.192")
+    assert not pi.applies_to("sub.wildcard")
+    assert pi.applies_to("www.google.com")
+
+
+@pytest.mark.forked
+def test_noproxy_star_whitespace(monkeypatch):
+    monkeypatch.setenv("http_proxy", "http://myproxy.example.com:80")
+    monkeypatch.setenv("NO_PROXY", " *\n")
+    pi = httplib2.proxy_info_from_environment()
+    for host in ("localhost", "169.254.38.192", "www.google.com"):
+        assert not pi.applies_to(host)
+
+
+@pytest.mark.forked
+def test_noproxy_case(monkeypatch):
+    monkeypatch.setenv("http_proxy", "http://myproxy.example.com:80")
+    monkeypatch.setenv("no_proxy", "LOCALHOST,EXAMPLE.COM,.WILDCARD")
+    pi = httplib2.proxy_info_from_environment()
+    assert not pi.applies_to("localhost")
+    assert not pi.applies_to("example.com")
+    assert not pi.applies_to("sub.wildcard")
+    assert pi.applies_to("www.google.com")
+
+
 def test_headers():
     headers = {"key0": "val0", "key1": "val1"}
     pi = httplib2.ProxyInfo(httplib2.socks.PROXY_TYPE_HTTP, "localhost", 1234, proxy_headers=headers)
@@ -290,6 +321,25 @@ def test_functional_noproxy_star_http(monkeypatch):
     with tests.server_request(handler) as uri:
         monkeypatch.setenv("http_proxy", uri)
         monkeypatch.setenv("no_proxy", "*")
+        http = httplib2.Http()
+        response, _ = http.request(uri, "GET")
+        assert response.status == 200
+
+
+@pytest.mark.forked
+def test_functional_noproxy_whitespace_http(monkeypatch):
+    def handler(request):
+        if request.method == "CONNECT":
+            return tests.http_response_bytes(
+                status="400 Expected direct",
+                headers={"connection": "close"},
+            )
+        return tests.http_response_bytes()
+
+    with tests.server_request(handler) as uri:
+        host = httplib2.urlnorm(uri)[1].split(":")[0]
+        monkeypatch.setenv("http_proxy", uri)
+        monkeypatch.setenv("no_proxy", "example.invalid, " + host)
         http = httplib2.Http()
         response, _ = http.request(uri, "GET")
         assert response.status == 200
