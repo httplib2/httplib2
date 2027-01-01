@@ -83,6 +83,10 @@ debuglevel = 0
 # A request will be tried 'RETRIES' times if it fails at the socket/connection level.
 RETRIES = 2
 
+# Methods that may be sent again if the connection drops before a response
+# arrives (RFC 9110 section 9.2.2). To change, assign to Http().idempotent_methods
+IDEMPOTENT_METHODS = frozenset(["GET", "HEAD", "OPTIONS", "TRACE", "PUT", "DELETE"])
+
 
 # Open Items:
 # -----------
@@ -1322,6 +1326,8 @@ class Http(object):
 
         self.safe_methods = list(SAFE_METHODS)
 
+        self.idempotent_methods = IDEMPOTENT_METHODS
+
         # If 'follow_redirects' is True, and this is set to True then
         # all redirecs are followed, including unsafe ones.
         self.follow_all_redirects = False
@@ -1423,6 +1429,16 @@ class Http(object):
                 errno_ = _errno_from_exception(e)
                 if errno_ in (errno.ENETUNREACH, errno.EADDRNOTAVAIL) and i < RETRIES:
                     continue  # retry on potentially transient errors
+                if errno_ in (errno.EPIPE, errno.ECONNRESET):
+                    # Broken connection: close it so it will not be
+                    # reused. Retry only idempotent methods—sendall
+                    # is not atomic, so non-idempotent requests may
+                    # already have been partially delivered.
+                    conn.close()
+                    if i < RETRIES and method in self.idempotent_methods:
+                        conn.connect()
+                        continue
+                    raise
                 raise
             except http.client.HTTPException:
                 if conn.sock is None:
@@ -1445,8 +1461,9 @@ class Http(object):
             except (http.client.BadStatusLine, http.client.ResponseNotReady):
                 # If we get a BadStatusLine on the first try then that means
                 # the connection just went stale, so retry regardless of the
-                # number of RETRIES set.
-                if not seen_bad_status_line and i == 1:
+                # number of RETRIES set. Non-idempotent requests are not
+                # retried: the server may already have processed them.
+                if not seen_bad_status_line and i == 1 and method in self.idempotent_methods:
                     i = 0
                     seen_bad_status_line = True
                     conn.close()
